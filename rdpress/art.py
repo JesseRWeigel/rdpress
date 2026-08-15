@@ -112,37 +112,54 @@ def plate_box(sheet: Sheet) -> tuple[int, int, int, int]:
     return x0, y1 - plate_h, x0 + plate_w, y1
 
 
-def draw_plate(image: Image.Image, box: tuple[int, int, int, int], lines: tuple[str, str],
-               plate_ink: Ink = PAPER, text_ink: Ink = RICH_BLACK) -> None:
-    """Composite the caption over the pattern, supersampled and box downsampled.
+def plate_masks(width: int, height: int, lines: tuple[str, str],
+                resample=Image.BOX) -> tuple[np.ndarray, np.ndarray]:
+    """Draw the plate and the type at PLATE_SUPERSAMPLE and reduce them to blend weights.
 
-    The mask is drawn at PLATE_SUPERSAMPLE and reduced with BOX, then used as a blend weight
-    between two mixes that each obey the coverage limit. A box reduction is an average, so every
-    weight lands in 0..1 and every blended pixel lands between the two mixes. Lanczos here would
-    produce weights outside 0..1, which is an extrapolation past both endpoints, and an
-    extrapolation past a mix at 240 percent coverage is how a file that looked safe comes back
-    from the press.
+    Carried in mode F rather than mode L on purpose. Pillow clamps an 8 bit result to 0..255,
+    which would hide an overshooting filter rather than let it show, and a check that passes
+    because the type is too narrow to hold the error is not a check.
     """
-    x0, y0, x1, y1 = box
-    width, height = x1 - x0, y1 - y0
     scale = PLATE_SUPERSAMPLE
     big = Image.new("L", (width * scale, height * scale), 0)
-    draw = ImageDraw.Draw(big)
-    draw.rectangle((0, 0, width * scale - 1, height * scale - 1), fill=255)
+    ImageDraw.Draw(big).rectangle((0, 0, width * scale - 1, height * scale - 1), fill=255)
 
     font_path = find_font()
     pad = int(height * scale * 0.16)
     size_a = max(8, int((height * scale - 2 * pad) * 0.46))
     size_b = max(7, int(size_a * 0.62))
-    font_a = ImageFont.truetype(font_path, size_a)
-    font_b = ImageFont.truetype(font_path, size_b)
     text = Image.new("L", big.size, 0)
     text_draw = ImageDraw.Draw(text)
-    text_draw.text((pad, pad), lines[0], font=font_a, fill=255)
-    text_draw.text((pad, pad + int(size_a * 1.25)), lines[1], font=font_b, fill=255)
+    text_draw.text((pad, pad), lines[0], font=ImageFont.truetype(font_path, size_a), fill=255)
+    text_draw.text((pad, pad + int(size_a * 1.25)), lines[1],
+                   font=ImageFont.truetype(font_path, size_b), fill=255)
 
-    plate_mask = np.asarray(big.resize((width, height), Image.BOX), dtype=np.float32) / 255.0
-    type_mask = np.asarray(text.resize((width, height), Image.BOX), dtype=np.float32) / 255.0
+    reduce = lambda source: np.asarray(  # noqa: E731
+        source.convert("F").resize((width, height), resample), dtype=np.float32) / 255.0
+    return reduce(big), reduce(text)
+
+
+def draw_plate(image: Image.Image, box: tuple[int, int, int, int], lines: tuple[str, str],
+               plate_ink: Ink = PAPER, text_ink: Ink = RICH_BLACK,
+               resample=Image.BOX) -> None:
+    """Composite the caption over the pattern, supersampled and box downsampled.
+
+    The mask is drawn at PLATE_SUPERSAMPLE and reduced with BOX, then used as a blend weight
+    between two mixes that each obey the coverage limit. A box reduction is an average, so every
+    weight lands in 0..1 and every blended pixel lands between the two mixes.
+
+    The mask is carried in mode F rather than mode L on purpose. Pillow clamps an 8 bit result to
+    0..255, which would hide an overshooting filter instead of letting it show, and a check that
+    passes because the type is too narrow to hold the error is not a check. In F the overshoot
+    survives, so Lanczos here produces weights outside 0..1, which is an extrapolation past both
+    endpoint mixes rather than a blend between them. `tests/test_art.py` measures that: the same
+    plate drawn with Lanczos puts ink on the sheet heavier than anything it was blended from.
+    """
+    x0, y0, x1, y1 = box
+    width, height = x1 - x0, y1 - y0
+    plate_mask, type_mask = plate_masks(width, height, lines, resample)
+    # A second line of defence, and it is only that. It keeps type inside the plate, and it also
+    # happens to clip a weight above one back to one. Correctness comes from the filter.
     type_mask = np.minimum(type_mask, plate_mask)
 
     tile = np.array(image.crop(box), dtype=np.float32)

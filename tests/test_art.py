@@ -6,8 +6,11 @@ import unittest
 
 import numpy as np
 
-from rdpress.art import (LEVELS, compose, draw_plate, grid_for, plate_box, quantise, ramp_image)
-from rdpress.ink import PAPER, RAMPS, get
+from rdpress.art import (LEVELS, compose, draw_plate, grid_for, plate_box, plate_masks,
+                         quantise, ramp_image)
+from PIL import Image
+
+from rdpress.ink import PAPER, RAMPS, RICH_BLACK, get
 from rdpress.press import ink_percent
 from rdpress.spec import MAX_TAC, parse_size
 
@@ -99,6 +102,22 @@ class Plate(unittest.TestCase):
         image = ramp_image(levels, sheet.size, get("chlorophyll"))
         draw_plate(image, plate_box(sheet), ("F 0.0300   k 0.0620", "chlorophyll"))
         self.assertLessEqual(int(ink_percent(image).max()), MAX_TAC)
+
+    def _weights(self, resample):
+        plate, type_mask = plate_masks(420, 90, ("F 0.0300   k 0.0620", "chlorophyll"), resample)
+        return min(plate.min(), type_mask.min()), max(plate.max(), type_mask.max())
+
+    def test_box_produces_blend_weights_inside_zero_to_one(self):
+        """A box reduction is an average, so a weight cannot leave the range of its inputs."""
+        low, high = self._weights(Image.BOX)
+        self.assertGreaterEqual(low, 0.0)
+        self.assertLessEqual(high, 1.0)
+
+    def test_lanczos_produces_weights_outside_zero_to_one(self):
+        """Its negative lobes turn a blend into an extrapolation past both endpoint mixes, and an
+        extrapolation past a mix at 258% coverage is how a file that looked safe comes back."""
+        low, high = self._weights(Image.LANCZOS)
+        self.assertTrue(low < 0.0 or high > 1.0, f"weights stayed inside: {low} to {high}")
 
     def test_a_paper_plate_over_heavy_ink_lightens_it(self):
         sheet = parse_size("4x5")
