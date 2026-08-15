@@ -19,7 +19,19 @@ The seven labels and the metric that earns each one:
             `anisotropy` below the threshold.
   mitosis   never settles, and the shapes stay round while their number keeps changing.  Spots
             dividing.  `count_drift` above MITOSIS_COUNT_DRIFT with round shapes.
-  chaos     never settles, and the structure itself keeps changing.
+  chaos     never settles, and the summary statistics of the structure keep moving too.
+            `stat_drift`, the change in coverage plus the change in component count across the last
+            window, above CHAOS_STAT_DRIFT.
+
+Shape is always measured on the MINORITY phase. Past about half coverage the features are the gaps
+rather than the blobs, and a hexagonal lattice of round holes read off the majority phase measures
+as one enormous ragged component with a circularity near zero, which would file a spot regime under
+maze. Reading the minority phase gets the same answer on both sides of half coverage.
+
+An unsettled pattern whose statistics are steady falls through to its morphology and is labelled by
+shape, with `settled` reported as false beside it. A train of stripes drifting sideways is a train
+of stripes, and calling it chaos because the pixels move would lose the distinction that the word
+chaos is carrying.
 
 Two facts about this decision procedure that are worth stating plainly. It is ordered, so the
 first clause that matches wins and the order is part of the definition. And it is checked against
@@ -55,9 +67,9 @@ STRIPE_ANISOTROPY = 0.35
 # Relative change in the number of components across the last window, as a fraction of the count.
 MITOSIS_COUNT_DRIFT = 0.04
 
-# RMS change of V across one window divided by the RMS amplitude of the pattern. A settled pattern
-# decays geometrically through this; the regimes that never settle sit on a plateau above it.
-SETTLED_REL_RESIDUAL = 0.01
+# Coverage drift plus count drift across the last window. Above this the structure is not merely
+# moving, it is being rebuilt.
+CHAOS_STAT_DRIFT = 0.15
 
 LABELS = ("dead", "uniform", "spots", "stripes", "maze", "mitosis", "chaos", "unstable")
 INTERESTING = ("spots", "stripes", "maze", "mitosis", "chaos")
@@ -77,6 +89,7 @@ class Metrics:
     wavelength: float
     rel_residual: float
     count_drift: float
+    stat_drift: float
     settled: bool
 
     def as_dict(self) -> dict:
@@ -209,43 +222,50 @@ def spectrum_stats(field: np.ndarray) -> tuple[float, float]:
     return wavelength, float(order)
 
 
+def feature_mask(field: np.ndarray) -> tuple[np.ndarray, float]:
+    """Threshold at the midpoint, then hand back whichever phase is the minority.
+
+    Returns the feature mask and the coverage of the high-V phase, which is reported unflipped so
+    the map still says how much of the sheet is dark.
+    """
+    low, high = float(field.min()), float(field.max())
+    mask = field > low + 0.5 * (high - low)
+    coverage = float(mask.mean())
+    return (mask if coverage <= 0.5 else ~mask), coverage
+
+
 def classify(run) -> Metrics:
     """Apply the ordered decision procedure to a finished run."""
     v = run.v
     if run.unstable:
-        return Metrics("unstable", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False)
+        return Metrics("unstable", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, False)
 
     v_max = float(v.max())
     v_min = float(v.min())
     v_mean = float(v.mean())
     contrast = v_max - v_min
 
-    amplitude = float(np.sqrt(np.mean((v - v_mean) ** 2)))
-    rel_residual = float(run.residual / amplitude) if amplitude > 1e-9 else 0.0
-    settled = bool(np.isfinite(rel_residual) and rel_residual < SETTLED_REL_RESIDUAL)
+    rel_residual = run.rel_residual
+    settled = run.settled
 
-    threshold = v_min + 0.5 * contrast
-    mask = v > threshold
-    coverage = float(mask.mean())
+    mask, coverage = feature_mask(v)
     components, circularity = shape_stats(mask)
     wavelength, anisotropy = spectrum_stats(v)
 
-    earlier = run.v_earlier
-    earlier_low, earlier_high = float(earlier.min()), float(earlier.max())
-    earlier_mask = earlier > earlier_low + 0.5 * (earlier_high - earlier_low)
+    earlier_mask, earlier_coverage = feature_mask(run.v_earlier)
     _, earlier_count = label_components(earlier_mask)
-    denominator = max(components, earlier_count, 1)
-    count_drift = abs(components - earlier_count) / denominator
+    count_drift = abs(components - earlier_count) / max(components, earlier_count, 1)
+    coverage_drift = abs(coverage - earlier_coverage) / max(coverage, 1e-6)
+    stat_drift = count_drift + coverage_drift
 
     if v_max < DEAD_VMAX:
         label = "dead"
     elif contrast < UNIFORM_CONTRAST:
         label = "uniform"
-    elif not settled:
-        if circularity >= SPOT_CIRCULARITY and count_drift > MITOSIS_COUNT_DRIFT:
-            label = "mitosis"
-        else:
-            label = "chaos"
+    elif not settled and circularity >= SPOT_CIRCULARITY and count_drift > MITOSIS_COUNT_DRIFT:
+        label = "mitosis"
+    elif not settled and stat_drift > CHAOS_STAT_DRIFT:
+        label = "chaos"
     elif circularity >= SPOT_CIRCULARITY:
         label = "spots"
     elif anisotropy >= STRIPE_ANISOTROPY:
@@ -260,5 +280,5 @@ def classify(run) -> Metrics:
         components=int(components), circularity=_round(circularity),
         anisotropy=_round(anisotropy), wavelength=_round(wavelength, 3),
         rel_residual=_round(rel_residual), count_drift=_round(count_drift),
-        settled=settled,
+        stat_drift=_round(stat_drift), settled=settled,
     )
