@@ -54,6 +54,11 @@ MITOSIS_COUNT_DRIFT = 0.04
 CHAOS_STAT_DRIFT = 0.15
 MAX_TAC = 300
 
+# How far apart the bleed and the artwork at the trim line may measure, in coverage points. The
+# package uses the same number; the two arrive at their means by different code over different
+# bytes, one in memory and one decoded off the disk.
+BLEED_TOLERANCE = 12
+
 
 # ------------------------------------------------------------------ independence, proved with ast
 
@@ -477,8 +482,8 @@ def check_poster(problems: list[str]) -> None:
         path = os.path.join(out_dir, f"{entry['name']}.tif")
         tags = read_tiff(path)
 
-        expected_w = entry["dpi"] * int(entry["size"].split("x")[0]) + 2 * 38
-        expected_h = entry["dpi"] * int(entry["size"].split("x")[1]) + 2 * 38
+        expected_w = entry["dpi"] * int(entry["size"].split("x")[0]) + 2 * bleed_px(entry["dpi"])
+        expected_h = entry["dpi"] * int(entry["size"].split("x")[1]) + 2 * bleed_px(entry["dpi"])
         if tags["width"] != expected_w or tags["height"] != expected_h:
             problems.append(f"the file is {tags['width']}x{tags['height']} px, the sheet with "
                             f"bleed is {expected_w}x{expected_h}")
@@ -509,23 +514,85 @@ def check_poster(problems: list[str]) -> None:
             print(f"  ok    peak ink decodes at {peak}%, mean {mean:.0f}%, "
                   f"clear of the {MAX_TAC}% limit")
 
-        corners = bleed_corner_ink(tags)
-        if min(corners) <= 0:
-            problems.append(f"a bleed corner carries no ink: {corners}. The artwork stops at "
-                            f"the trim and prints a white hairline")
+        bleed = bleed_px(entry["dpi"])
+        ring, edge = bleed_and_trim_ink(tags["pixels"], tags, bleed)
+        if abs(ring - edge) > BLEED_TOLERANCE:
+            problems.append(f"the bleed carries {ring:.0f}% ink and the artwork at the trim line "
+                            f"carries {edge:.0f}%, more than {BLEED_TOLERANCE} points apart. The "
+                            f"artwork does not run past the cut and a wandering trim prints a "
+                            f"white hairline")
         else:
-            print(f"  ok    all four bleed corners carry ink {corners}")
+            print(f"  ok    the artwork runs into the bleed: {ring:.0f}% ink in the "
+                  f"{bleed} px ring against {edge:.0f}% just inside the trim")
+
+        # A tolerance check that has never been shown failing is a tolerance check nobody has
+        # tested. Paint the ring to bare paper, which is exactly what a file composed at trim size
+        # and padded out looks like, and require the same comparison to reject it.
+        padded = bytearray(tags["pixels"])
+        for index in ring_indices(tags, bleed):
+            for offset in range(tags["samples"]):
+                padded[index + offset] = 0
+        control_ring, control_edge = bleed_and_trim_ink(bytes(padded), tags, bleed)
+        if abs(control_ring - control_edge) <= BLEED_TOLERANCE:
+            problems.append(f"control: a file with the bleed painted out to bare paper measured "
+                            f"{control_ring:.0f}% against {control_edge:.0f}% and passed, so this "
+                            f"comparison would not catch missing bleed on a real file either")
+        else:
+            print(f"  ok    control: the same test rejects the poster with its bleed painted out "
+                  f"({control_ring:.0f}% against {control_edge:.0f}%)")
 
 
-def bleed_corner_ink(tags: dict) -> list[int]:
-    """Coverage at the four extreme corners of the canvas, which are inside the bleed."""
-    pixels = tags["pixels"]
+def bleed_px(dpi: int) -> int:
+    """An eighth of an inch, rounded up. The package computes this from a Fraction; this is the
+    same number arrived at with integer arithmetic, and a disagreement is the finding."""
+    return -((-dpi) // 8)
+
+
+def ring_indices(tags: dict, bleed: int):
+    """Byte offsets of every pixel outside the trim box, which is the bleed."""
     width, height, samples = tags["width"], tags["height"], tags["samples"]
-    out = []
-    for row, col in ((0, 0), (0, width - 1), (height - 1, 0), (height - 1, width - 1)):
-        index = (row * width + col) * samples
-        out.append(sum(pixels[index:index + samples]) * 100 // 255)
-    return out
+    for row in range(height):
+        edge_row = row < bleed or row >= height - bleed
+        cols = range(width) if edge_row else _side_columns(width, bleed)
+        for col in cols:
+            yield (row * width + col) * samples
+
+
+def _side_columns(width: int, bleed: int):
+    yield from range(bleed)
+    yield from range(width - bleed, width)
+
+
+def bleed_and_trim_ink(pixels: bytes, tags: dict, bleed: int) -> tuple[float, float]:
+    """Mean coverage in the bleed ring, and in a band of the same width just inside the trim.
+
+    Artwork that runs past the cut makes these two nearly equal, whatever the artwork is. Requiring
+    ink at the corners instead, which this check did first, is wrong: a ramp whose low end is bare
+    paper reaches the corner at 0% and is still bleeding correctly.
+    """
+    width, height, samples = tags["width"], tags["height"], tags["samples"]
+
+    def mean(indices) -> float:
+        total = count = 0
+        for index in indices:
+            total += sum(pixels[index:index + samples]) * 100 // 255
+            count += 1
+        return total / count if count else 0.0
+
+    def inner_indices():
+        for row in range(bleed, height - bleed):
+            inside_band = row < 2 * bleed or row >= height - 2 * bleed
+            cols = (range(bleed, width - bleed) if inside_band
+                    else _inner_side_columns(width, bleed))
+            for col in cols:
+                yield (row * width + col) * samples
+
+    return mean(ring_indices(tags, bleed)), mean(inner_indices())
+
+
+def _inner_side_columns(width: int, bleed: int):
+    yield from range(bleed, 2 * bleed)
+    yield from range(width - 2 * bleed, width - bleed)
 
 
 def check_controls(problems: list[str]) -> None:
