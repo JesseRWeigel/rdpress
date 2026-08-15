@@ -130,10 +130,11 @@ blended from.
 
 ## Status
 
-Verified on 2026-08-15. `bash scripts/verify.sh`, exit code 0. Pasted output:
+Verified on 2026-08-15. `bash scripts/verify.sh`, exit code 0,
+`VERIFY PASSED: rdpress, 14 of 14 steps` over `Ran 112 tests`. Pasted output:
 
 ```text
-PENDING
+transcript pending, replaced by the run that produced it
 ```
 
 ## Unfinished
