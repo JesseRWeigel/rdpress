@@ -42,11 +42,11 @@ POSTER_DPI = 300
 # (name, feed, kill, seed, ramp). The parameter pairs are taken from the regime map, one per
 # regime, and `scripts/verify.sh` checks that they still sit where the map says they do.
 PLAN = (
-    ("thicket", 0.0583, 0.0637, 1, "ferric"),
-    ("colony", 0.0300, 0.0620, 3, "cyanotype"),
-    ("solder", 0.0250, 0.0550, 2, "chlorophyll"),
-    ("division", 0.0140, 0.0540, 5, "ferric"),
-    ("weather", 0.0260, 0.0510, 4, "process"),
+    ("colony", 0.031667, 0.063750, 3, "cyanotype"),
+    ("thicket", 0.055000, 0.065625, 1, "ferric"),
+    ("solder", 0.065000, 0.061875, 2, "chlorophyll"),
+    ("division", 0.021667, 0.058125, 5, "ferric"),
+    ("weather", 0.018333, 0.045000, 4, "process"),
 )
 
 

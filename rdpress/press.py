@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageCms
 
 from .spec import MAX_TAC, Sheet
 
@@ -119,3 +119,19 @@ def check(path: str, sheet: Sheet, focal: tuple, max_tac: int = MAX_TAC) -> dict
         "trim_edge_ink": round(float(inner_edge.mean()), 1),
         "problems": problems,
     }
+
+
+def soft_proof(image: Image.Image, profile_path: str) -> Image.Image:
+    """What the ink will look like, converted back for a screen.
+
+    Not the same as picking the colour on a screen in the first place, which is the point: a
+    colour the press cannot reach comes back changed, and seeing that before printing is the whole
+    reason to proof. The caller drops the profile the conversion attaches, because
+    `ImageCms.createProfile` stamps a creation time into it and two identical runs would otherwise
+    produce different bytes. pressline found that one with a page staleness check.
+    """
+    cmyk = ImageCms.getOpenProfile(profile_path)
+    srgb = ImageCms.createProfile("sRGB")
+    out = ImageCms.profileToProfile(image, cmyk, srgb, outputMode="RGB")
+    out.info.pop("icc_profile", None)
+    return out
