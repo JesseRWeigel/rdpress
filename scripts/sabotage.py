@@ -177,9 +177,12 @@ SABOTAGES = [
      "    return [round(lo + (hi - lo) * i / count, 6) for i in range(count)]", True),
     ("the cached poster field is not checked against its shape", "rdpress/posters.py",
      "    if len(raw) != rows * cols:", "    if False:", True),
+    # Not a dormant guard. The fingerprint sets the real poster captions on a plate, so removing
+    # the NOT SETTLED half of the line changes what gets drawn. It was scored as dormant until the
+    # harness caught the output moving, which is the check working.
     ("an unsettled poster no longer says so on its caption", "rdpress/posters.py",
      "    settled = \"settled\" if entry[\"settled\"] else f\"NOT SETTLED, step {entry['steps']:,}\"",
-     "    settled = \"settled\"", True),
+     "    settled = \"settled\"", False),
 ]
 
 

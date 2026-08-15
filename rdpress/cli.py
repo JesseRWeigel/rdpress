@@ -125,7 +125,7 @@ def cmd_posters(args) -> int:
         state = "settled" if entry["settled"] else "NOT SETTLED"
         print(f"  {entry['name']:10s} {entry['label']:8s} {state:11s} "
               f"peak {report['max_tac']}% ink, {len(report['problems'])} problem(s), "
-              f"{report['bytes'] if 'bytes' in report else ''}")
+              f"{report['bytes'] // 1024} KB")
         for message in report["problems"]:
             print(f"      {message}")
             problems += 1

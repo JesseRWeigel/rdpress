@@ -102,10 +102,16 @@ class PosterManifest(unittest.TestCase):
             self.assertEqual(poster_line.digest(levels.tobytes()), entry["field_sha256"],
                              entry["name"])
 
-    def test_a_field_of_the_wrong_shape_is_refused(self):
+    def test_a_field_of_the_wrong_shape_is_refused_by_the_shape_check(self):
+        """The message matters here, not the type. numpy's own reshape raises ValueError a line
+        later, so asserting only the type passes with the shape check deleted. The sabotage suite
+        found that: disabling the check was not caught until this asserted the wording."""
         entry = self.data["posters"][0]
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as caught:
             poster_line.decode_field(entry["field"], entry["rows"] + 1, entry["cols"])
+        message = str(caught.exception)
+        self.assertIn("the cached field is", message)
+        self.assertIn(f"{entry['rows'] + 1}x{entry['cols']} needs", message)
 
     def test_the_cached_fields_are_small_enough_to_commit(self):
         for entry in self.data["posters"]:

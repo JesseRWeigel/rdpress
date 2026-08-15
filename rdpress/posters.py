@@ -111,8 +111,9 @@ def write_poster(entry: dict, out_dir: str, profile_path: str | None = None) -> 
     sheet, image, focal = render(entry)
     os.makedirs(out_dir, exist_ok=True)
     path = os.path.join(out_dir, f"{entry['name']}.tif")
-    save_print(image, sheet, path, profile_path or find_profile())
+    written = save_print(image, sheet, path, profile_path or find_profile())
     report = check(path, sheet, focal)
+    report["bytes"] = written["bytes"]
     report["name"] = entry["name"]
     report["file"] = os.path.basename(path)
     report["print_sha256"] = digest(np.array(image).tobytes())
