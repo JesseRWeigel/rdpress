@@ -94,8 +94,12 @@ def parse_size(text: str, dpi: int = 300) -> Sheet:
     """`18x24`, in inches."""
     try:
         w, h = text.lower().split("x")
-        return Sheet(Fraction(w), Fraction(h), dpi)
+        width, height = Fraction(w), Fraction(h)
     except (ValueError, ZeroDivisionError) as exc:
         raise ValueError(
             f"cannot read {text!r} as a trim size, expected something like 18x24: {exc}"
         ) from exc
+    # Outside the try on purpose. Wrapping the Sheet's own complaints in "cannot read as a trim
+    # size" reported a refused resolution as a malformed size string, and the message named the
+    # wrong argument.
+    return Sheet(width, height, dpi)

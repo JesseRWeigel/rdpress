@@ -67,8 +67,18 @@ class Geometry(unittest.TestCase):
 
     def test_a_size_string_that_is_not_a_size_is_refused(self):
         for text in ("eighteen", "18", "18x", "18x0"):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ValueError) as caught:
                 parse_size(text)
+            self.assertIn("as a trim size", str(caught.exception), text)
+
+    def test_a_refused_resolution_says_so_rather_than_blaming_the_size(self):
+        """The size string is well formed. Reporting it as unreadable sends the reader to the
+        wrong argument, which is how a preview at 26 dpi looked like a broken size string."""
+        with self.assertRaises(ValueError) as caught:
+            parse_size("11x14", 26)
+        message = str(caught.exception)
+        self.assertIn("26 dpi", message)
+        self.assertNotIn("cannot read", message)
 
 
 class InkMixes(unittest.TestCase):

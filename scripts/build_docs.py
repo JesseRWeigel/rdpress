@@ -13,6 +13,8 @@ import io
 import os
 import sys
 
+from PIL import Image
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
@@ -29,9 +31,14 @@ OUT = os.path.join(ROOT, "docs", "index.html")
 SWEEP = os.path.join(ROOT, "data", "sweep.json")
 POSTERS = os.path.join(ROOT, "data", "posters.json")
 
-# Preview resolution. The same composition code at a lower dpi, so the preview is the poster and
-# not a separate drawing that could disagree with it.
-PREVIEW_DPI = 26
+# Preview resolution. The same composition code at a lower dpi, so the preview is the poster
+# itself rather than a separate drawing that could disagree with it. 72 is the floor the print
+# spec accepts, and it refuses anything below: a preview composed at a resolution the press would
+# reject is a preview of something that could not be printed, which is the opposite of a proof.
+# The proof is then reduced by an integer factor with BOX, an average, so the page carries a
+# sensible number of bytes without the reduction inventing anything.
+PREVIEW_DPI = 72
+PREVIEW_REDUCE = 2
 
 COLOURS = {
     "dead": "#1b1d20", "uniform": "#3b4046", "spots": "#e0653a", "stripes": "#f0b429",
@@ -122,6 +129,8 @@ def preview(entry: dict) -> str:
     small["dpi"] = PREVIEW_DPI
     sheet, image, _ = poster_line.render(small)
     proof = soft_proof(image, find_profile())
+    width, height = proof.size
+    proof = proof.resize((width // PREVIEW_REDUCE, height // PREVIEW_REDUCE), Image.BOX)
     buffer = io.BytesIO()
     proof.save(buffer, format="PNG", optimize=True)
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
@@ -251,7 +260,8 @@ labelling noise.</p>
 {sample_sheet.describe()}. Two of them come from regimes that never settle, and they say so on
 their own caption plates, because a snapshot of a moving pattern is a different image at a
 different step count. Previews below are soft proofs of the CMYK file through the press profile
-and back, composed by the same code at {PREVIEW_DPI} dpi.</p>
+and back, composed by the same code at {PREVIEW_DPI} dpi, the lowest resolution the print spec
+accepts, then reduced {PREVIEW_REDUCE}&times; with a box filter for this page.</p>
 <div class="grid">{"".join(figures)}</div>
 <div class="wrap"><table>
 <tr><th>name</th><th>regime</th><th>settled</th><th>feed</th><th>kill</th><th>seed</th>
