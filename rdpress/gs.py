@@ -51,6 +51,9 @@ FLUSH_EVERY = 100
 # are equally settled and the raw number would call one of them stable and the other not.
 SETTLED_REL_RESIDUAL = 0.01
 
+# Amplitude of the uniform noise laid over the whole initial grid.
+NOISE = 0.01
+
 
 @dataclass(frozen=True)
 class Params:
@@ -139,13 +142,19 @@ def as_shape(size) -> tuple[int, int]:
     return rows, cols
 
 
-def seed_fields(size, seed: int) -> tuple[np.ndarray, np.ndarray]:
+def seed_fields(size, seed: int, noise: float = NOISE) -> tuple[np.ndarray, np.ndarray]:
     """U full, V empty, one square of mixed state in the middle, and a little noise everywhere.
 
     The square is what gets the reaction started. The noise is what makes the seed matter: without
     it every run of the same parameters produces the same fourfold symmetric figure, and a regime
     map built on one symmetric initial condition tells you about that figure rather than about the
     parameter plane.
+
+    `noise=0` exists for one purpose. `scripts/check_independent.py` reintegrates the same system
+    in pure Python and compares the numbers, and it can only do that if both sides start from the
+    same array. Reproducing numpy's PCG64 and its SeedSequence in pure Python to reach the same
+    noise was tried first and is a large amount of code to get wrong; removing the noise from both
+    sides makes the comparison exact and needs no reimplementation at all.
     """
     rows, cols = as_shape(size)
     rng = np.random.default_rng(seed)
@@ -158,8 +167,9 @@ def seed_fields(size, seed: int) -> tuple[np.ndarray, np.ndarray]:
     u[row_lo:row_hi, col_lo:col_hi] = 0.50
     v[row_lo:row_hi, col_lo:col_hi] = 0.25
 
-    u += rng.uniform(-0.01, 0.01, (rows, cols))
-    v += rng.uniform(-0.01, 0.01, (rows, cols))
+    if noise:
+        u += rng.uniform(-noise, noise, (rows, cols))
+        v += rng.uniform(-noise, noise, (rows, cols))
     np.clip(u, 0.0, 1.0, out=u)
     np.clip(v, 0.0, 1.0, out=v)
     return u, v
@@ -171,6 +181,7 @@ def simulate(
     steps: int = 6000,
     seed: int = 0,
     window: int = 500,
+    noise: float = NOISE,
 ) -> Run:
     """Integrate forward for a fixed number of steps and report whether it settled.
 
@@ -180,7 +191,7 @@ def simulate(
     if steps < window * 2:
         raise ValueError(f"{steps} steps cannot hold two {window} step windows")
     shape = as_shape(size)
-    u, v = seed_fields(shape, seed)
+    u, v = seed_fields(shape, seed, noise)
 
     history: list[dict] = []
     v_earlier = v.copy()

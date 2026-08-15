@@ -12,7 +12,7 @@ from . import posters as poster_line
 from . import sweep as sweep_mod
 from .classify import (CHAOS_STAT_DRIFT, DEAD_VMAX, LABELS, MITOSIS_COUNT_DRIFT,
                        SPOT_CIRCULARITY, STRIPE_ANISOTROPY, UNIFORM_CONTRAST, classify)
-from .gs import SETTLED_REL_RESIDUAL, Params, simulate
+from .gs import NOISE, SETTLED_REL_RESIDUAL, Params, simulate
 from .ink import RAMPS
 from .press import check as press_check
 from .spec import parse_size
@@ -48,8 +48,9 @@ def cmd_thresholds(args) -> int:
 
 
 def cmd_classify(args) -> int:
+    args.noise = NOISE if args.noise is None else args.noise
     run = simulate(Params(args.feed, args.kill), size=args.size, steps=args.steps,
-                   seed=args.seed, window=args.window)
+                   seed=args.seed, window=args.window, noise=args.noise)
     metrics = classify(run)
     print(json.dumps(metrics.as_dict(), indent=1, sort_keys=True))
     return 0
@@ -155,6 +156,9 @@ def build_parser() -> argparse.ArgumentParser:
     one.add_argument("--steps", type=int, default=sweep_mod.DEFAULT_STEPS)
     one.add_argument("--window", type=int, default=sweep_mod.DEFAULT_WINDOW)
     one.add_argument("--seed", type=int, default=0)
+    one.add_argument("--noise", type=float, default=None,
+                     help="initial noise amplitude; 0 starts from the bare square, which is what "
+                          "scripts/check_independent.py reintegrates against")
     one.set_defaults(func=cmd_classify)
 
     sw = subs.add_parser("sweep", help="sweep the plane and write the regime map")
