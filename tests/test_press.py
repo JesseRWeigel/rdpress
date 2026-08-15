@@ -66,10 +66,16 @@ class Geometry(unittest.TestCase):
             Sheet(Fraction(18), Fraction(24), 36)
 
     def test_a_size_string_that_is_not_a_size_is_refused(self):
-        for text in ("eighteen", "18", "18x", "18x0"):
+        for text in ("eighteen", "18", "18x"):
             with self.assertRaises(ValueError) as caught:
                 parse_size(text)
             self.assertIn("as a trim size", str(caught.exception), text)
+
+    def test_a_size_that_reads_fine_and_has_no_area_is_refused_as_such(self):
+        """`18x0` is two readable numbers. The complaint is about the paper, not the spelling."""
+        with self.assertRaises(ValueError) as caught:
+            parse_size("18x0")
+        self.assertIn("not a piece of paper", str(caught.exception))
 
     def test_a_refused_resolution_says_so_rather_than_blaming_the_size(self):
         """The size string is well formed. Reporting it as unreadable sends the reader to the
