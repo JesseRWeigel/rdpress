@@ -46,6 +46,8 @@ from dataclasses import asdict, dataclass
 
 import numpy as np
 
+from .gs import Params, Run
+
 # --- thresholds -------------------------------------------------------------------------------
 
 # Below this peak concentration there is no V left to make a pattern out of.
@@ -282,3 +284,19 @@ def classify(run) -> Metrics:
         rel_residual=_round(rel_residual), count_drift=_round(count_drift),
         stat_drift=_round(stat_drift), settled=settled,
     )
+
+
+def classify_field(v: np.ndarray, v_earlier: np.ndarray | None = None,
+                   residual: float = 0.0) -> Metrics:
+    """Classify a field that no simulation produced.
+
+    This exists for the controls. A classifier can be perfectly self consistent and still be
+    labelling noise, and the only way to find that out is to hand it fields whose answer is known
+    before it runs: a bare field, a flat one, a lattice of discs, a grating. Those live in
+    `tests/test_classify.py` and they are the reason any of the labels above can be believed.
+    """
+    field = np.asarray(v, dtype=np.float64)
+    earlier = field if v_earlier is None else np.asarray(v_earlier, dtype=np.float64)
+    run = Run(Params(0.0, 0.0), field.shape, 0, 0, field, np.ones_like(field),
+              earlier, 1, float(residual), [])
+    return classify(run)
