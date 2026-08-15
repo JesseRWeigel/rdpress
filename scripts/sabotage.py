@@ -129,6 +129,27 @@ SABOTAGES = [
      "rdpress/art.py",
      "    left, top, right, bottom = sheet.safe_box",
      "    left, top, right, bottom = sheet.trim_box", False),
+    ("the caption is set at a fixed size and the plate mask cuts the overflow", "rdpress/art.py",
+     "    font_a = fit_font(font_path, lines[0], available, size_a)\n"
+     "    font_b = fit_font(font_path, lines[1], available, size_b)",
+     "    font_a = ImageFont.truetype(font_path, size_a)\n"
+     "    font_b = ImageFont.truetype(font_path, size_b)", False),
+    ("the fitter accepts the first size it tries", "rdpress/art.py",
+     "        if font.getbbox(text)[2] <= max_width:", "        if True:", False),
+    ("a caption that cannot fit even at the smallest type is set anyway", "rdpress/art.py",
+     "    raise ValueError(\n"
+     "        f\"the caption {text!r} is {smallest.getbbox(text)[2]} px wide at {minimum} px type "
+     "and the \"", "    return smallest\n    raise ValueError(\n"
+     "        f\"the caption {text!r} is {smallest.getbbox(text)[2]} px wide at {minimum} px type "
+     "and the \"", True),
+    ("two lines taller than the plate are accepted", "rdpress/art.py",
+     "    if bottom > height * scale:", "    if False:", True),
+    ("a refused resolution is reported as an unreadable size string", "rdpress/spec.py",
+     "    return Sheet(width, height, dpi)",
+     "    try:\n        return Sheet(width, height, dpi)\n"
+     "    except ValueError as exc:\n        raise ValueError(\n"
+     "            f\"cannot read {text!r} as a trim size, expected something like 18x24: {exc}\"\n"
+     "        ) from exc", True),
     ("the simulation grid ignores the canvas aspect", "rdpress/art.py",
      "        cols = max(32, int(round(long_side * width / height)))",
      "        cols = long_side", False),

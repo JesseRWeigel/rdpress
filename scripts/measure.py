@@ -19,10 +19,12 @@ import numpy as np
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from rdpress.art import LEVELS, compose, grid_for, quantise  # noqa: E402
+from rdpress.art import (LEVELS, compose, grid_for, plate_box, plate_masks,  # noqa: E402
+                         quantise)
 from rdpress.classify import classify, classify_field, label_components, spectrum_stats  # noqa: E402
 from rdpress.gs import Params, simulate  # noqa: E402
 from rdpress.ink import RAMPS  # noqa: E402
+from rdpress.posters import PLAN, caption  # noqa: E402
 from rdpress.press import ink_percent  # noqa: E402
 from rdpress.spec import parse_size  # noqa: E402
 
@@ -105,6 +107,23 @@ def main() -> int:
         lines.append(f"  F{feed:.4f} k{kill:.4f} min={levels.min()} max={levels.max()} "
                      f"mean={levels.mean():.6f} "
                      f"sha={hashlib.sha256(levels.tobytes()).hexdigest()[:16]}")
+
+    lines.append("=== caption plates")
+    # The real poster captions, on the plate of a small sheet. Every one of them is wider than the
+    # plate at the size the plate would like to set, so this section measures the fitting rather
+    # than only the drawing, and a fitting that goes back to cutting the line off shows here.
+    plate_sheet = parse_size("4x5")
+    left, top, right, bottom = plate_box(plate_sheet)
+    plate_w, plate_h = right - left, bottom - top
+    for name, feed, kill, seed, ramp in PLAN:
+        entry = {"feed": feed, "kill": kill, "seed": seed, "ramp": ramp,
+                 "label": "chaos", "settled": False, "steps": 200_000}
+        _, type_mask = plate_masks(plate_w, plate_h, caption(entry))
+        columns = np.nonzero(type_mask.sum(axis=0) > 0)[0]
+        pixels = np.rint(np.clip(type_mask, 0.0, 1.0) * 255).astype(np.uint8)
+        lines.append(f"  {name} plate={plate_w}x{plate_h} ink={type_mask.sum():.4f} "
+                     f"last_col={int(columns[-1]) if columns.size else -1} "
+                     f"sha={hashlib.sha256(pixels.tobytes()).hexdigest()[:16]}")
 
     lines.append("=== composed posters")
     sheet = parse_size("4x5")
