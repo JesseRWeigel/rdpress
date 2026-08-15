@@ -6,9 +6,11 @@ import unittest
 
 import numpy as np
 
-from rdpress.art import (LEVELS, compose, draw_plate, grid_for, plate_box, plate_masks,
-                         quantise, ramp_image)
-from PIL import Image
+from rdpress.art import (LEVELS, MIN_TYPE_PX, compose, draw_plate, find_font,
+                         fit_font, grid_for, plate_box, plate_masks, quantise, ramp_image)
+from PIL import Image, ImageFont
+
+from rdpress.posters import PLAN, POSTER_DPI, POSTER_SIZE, caption
 
 from rdpress.ink import PAPER, RAMPS, RICH_BLACK, get
 from rdpress.press import ink_percent
@@ -127,6 +129,64 @@ class Plate(unittest.TestCase):
         heavy_before = float(ink_percent(image).mean())
         draw_plate(image, box, ("F", "k"), plate_ink=PAPER)
         self.assertLess(float(ink_percent(image).mean()), heavy_before)
+
+
+class CaptionFit(unittest.TestCase):
+    """A caption wider than its plate is not an overflow. The mask clips it, and it looks fine.
+
+    Found by rendering a poster and looking at it: four of the five were setting a second line that
+    ran off the plate and lost its tail, on the line that carries NOT SETTLED. Every numeric test
+    in this file passed while that was true.
+    """
+
+    LONG = "gray-scott chaos / NOT SETTLED, step 200,000 / seed 4 / process"
+
+    def last_ink_column(self, mask: np.ndarray) -> int:
+        columns = np.nonzero(mask.sum(axis=0) > 0)[0]
+        return int(columns[-1]) if columns.size else -1
+
+    def test_fit_font_returns_the_largest_size_that_fits(self):
+        path = find_font()
+        font = fit_font(path, self.LONG, 400, 90)
+        self.assertLessEqual(font.getbbox(self.LONG)[2], 400)
+        one_bigger = ImageFont.truetype(path, font.size + 1)
+        self.assertGreater(one_bigger.getbbox(self.LONG)[2], 400)
+
+    def test_a_caption_that_already_fits_is_left_at_the_size_asked_for(self):
+        font = fit_font(find_font(), "F 0.0300", 400, 40)
+        self.assertEqual(font.size, 40)
+
+    def test_a_caption_that_cannot_be_made_to_fit_is_refused_by_name(self):
+        with self.assertRaises(ValueError) as caught:
+            fit_font(find_font(), "x" * 400, 40, 60)
+        message = str(caught.exception)
+        self.assertIn(f"{MIN_TYPE_PX} px type", message)
+        self.assertIn("plate allows 40", message)
+
+    def test_a_long_caption_is_set_smaller_rather_than_cut_off(self):
+        _, type_mask = plate_masks(300, 60, ("F 0.0183   k 0.0450", self.LONG))
+        last = self.last_ink_column(type_mask)
+        self.assertGreater(last, 0, "the plate carries no type at all")
+        # Clipping shows up as ink running into the last column of the plate. A fitted line stops
+        # short of it, inside the same margin it starts from.
+        self.assertLess(last, 300 - 4, f"the type reaches column {last} of 300 and is being cut")
+        self.assertEqual(float(type_mask[:, -3:].max()), 0.0)
+
+    def test_every_poster_caption_fits_the_plate_it_is_printed_on(self):
+        sheet = parse_size(POSTER_SIZE, POSTER_DPI)
+        left, top, right, bottom = plate_box(sheet)
+        width, height = right - left, bottom - top
+        for name, feed, kill, seed, ramp in PLAN:
+            entry = {"feed": feed, "kill": kill, "seed": seed, "ramp": ramp,
+                     "label": "chaos", "settled": False, "steps": 200_000}
+            _, type_mask = plate_masks(width, height, caption(entry))
+            last = self.last_ink_column(type_mask)
+            self.assertLess(last, width - 4, f"{name}: the caption is cut at column {last}")
+
+    def test_a_plate_too_short_for_two_lines_is_refused(self):
+        with self.assertRaises(ValueError) as caught:
+            plate_masks(600, 10, ("F 0.0300   k 0.0620", "gray-scott spots / settled"))
+        self.assertIn("cut off along the bottom edge", str(caught.exception))
 
 
 class Compose(unittest.TestCase):

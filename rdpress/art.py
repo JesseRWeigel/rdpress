@@ -40,6 +40,10 @@ LEVELS = 256
 # resampled.
 PLATE_SUPERSAMPLE = 2
 
+# The smallest type the plate will set, in supersampled pixels. Below this the caption is present
+# in the file and unreadable on the sheet, which is the same as not being there.
+MIN_TYPE_PX = 7
+
 FONT_PATHS = (
     "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
@@ -54,6 +58,29 @@ def find_font() -> str:
     raise FileNotFoundError(
         "no monospaced TrueType font found for the caption plate. Install fonts-dejavu-core "
         "(apt install fonts-dejavu-core). Checked: " + ", ".join(FONT_PATHS)
+    )
+
+
+def fit_font(path: str, text: str, max_width: int, size: int,
+             minimum: int = MIN_TYPE_PX) -> ImageFont.FreeTypeFont:
+    """The largest type at or below `size` whose `text` fits `max_width`, or a refusal.
+
+    The plate composites its type through a mask that is clipped to the plate, so a caption wider
+    than the plate is not an error and not an overflow. It is silently cut off mid-word, and the
+    line that gets cut is the one carrying NOT SETTLED. Four of the five posters in this repository
+    were shipping a truncated second line before this existed, which every numeric test passed
+    over and one look at the rendered sheet showed immediately.
+    """
+    while size >= minimum:
+        font = ImageFont.truetype(path, size)
+        if font.getbbox(text)[2] <= max_width:
+            return font
+        size -= 1
+    smallest = ImageFont.truetype(path, minimum)
+    raise ValueError(
+        f"the caption {text!r} is {smallest.getbbox(text)[2]} px wide at {minimum} px type and the "
+        f"plate allows {max_width}. Shorten the caption or widen the plate; setting it smaller "
+        f"would put type on the sheet nobody can read"
     )
 
 
@@ -128,11 +155,22 @@ def plate_masks(width: int, height: int, lines: tuple[str, str],
     pad = int(height * scale * 0.16)
     size_a = max(8, int((height * scale - 2 * pad) * 0.46))
     size_b = max(7, int(size_a * 0.62))
+    # A right margin the same width as the left one. Type is fitted to what is left, because the
+    # mask clips rather than complains and a clipped caption still looks like a caption.
+    available = width * scale - 2 * pad
+    font_a = fit_font(font_path, lines[0], available, size_a)
+    font_b = fit_font(font_path, lines[1], available, size_b)
+    second_line_top = pad + int(size_a * 1.25)
+    bottom = second_line_top + font_b.getbbox(lines[1])[3]
+    if bottom > height * scale:
+        raise ValueError(
+            f"the two caption lines are {bottom} px tall and the plate is {height * scale}. "
+            f"They would be cut off along the bottom edge"
+        )
     text = Image.new("L", big.size, 0)
     text_draw = ImageDraw.Draw(text)
-    text_draw.text((pad, pad), lines[0], font=ImageFont.truetype(font_path, size_a), fill=255)
-    text_draw.text((pad, pad + int(size_a * 1.25)), lines[1],
-                   font=ImageFont.truetype(font_path, size_b), fill=255)
+    text_draw.text((pad, pad), lines[0], font=font_a, fill=255)
+    text_draw.text((pad, second_line_top), lines[1], font=font_b, fill=255)
 
     reduce = lambda source: np.asarray(  # noqa: E731
         source.convert("F").resize((width, height), resample), dtype=np.float32) / 255.0
