@@ -121,6 +121,20 @@ class Plate(unittest.TestCase):
         low, high = self._weights(Image.LANCZOS)
         self.assertTrue(low < 0.0 or high > 1.0, f"weights stayed inside: {low} to {high}")
 
+    def test_the_default_filter_is_one_that_cannot_overshoot(self):
+        """The two tests above pass `resample` explicitly, so neither one pins the default.
+
+        That gap is not hypothetical. The sabotage suite changed the default from BOX to LANCZOS
+        and both tests above went on passing, because each was still handing in the filter it
+        wanted to talk about. Callers do not: `draw_plate` takes the default. So this calls
+        `plate_masks` the way the pipeline calls it, with no filter named at all.
+        """
+        plate, type_mask = plate_masks(420, 90, ("F 0.0300   k 0.0620", "chlorophyll"))
+        low = min(plate.min(), type_mask.min())
+        high = max(plate.max(), type_mask.max())
+        self.assertGreaterEqual(low, 0.0, f"the default filter undershot to {low}")
+        self.assertLessEqual(high, 1.0, f"the default filter overshot to {high}")
+
     def test_a_paper_plate_over_heavy_ink_lightens_it(self):
         sheet = parse_size("4x5")
         levels = np.full((40, 32), LEVELS - 1, dtype=np.uint8)

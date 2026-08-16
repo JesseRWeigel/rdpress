@@ -47,10 +47,12 @@ SABOTAGES = [
      "        np.roll(a, 1, 0) + np.roll(a, -1, 0) + np.roll(a, 1, 1) - 3.0 * a", False),
     ("the initial condition stops depending on the seed", "rdpress/gs.py",
      "    rng = np.random.default_rng(seed)", "    rng = np.random.default_rng(12345)", False),
+    # Targets the constant rather than the two `rng.uniform` lines. Those lines were written
+    # against the literals `-0.01, 0.01` and the code has since moved the amplitude into NOISE,
+    # so the sabotage stopped applying and the suite reported it as a gate 1 failure rather than
+    # silently passing. Editing the constant survives that refactor and any like it.
     ("the noise that breaks the symmetry is dropped", "rdpress/gs.py",
-     "    u += rng.uniform(-0.01, 0.01, (rows, cols))\n"
-     "    v += rng.uniform(-0.01, 0.01, (rows, cols))",
-     "    u += 0.0\n    v += 0.0", False),
+     "NOISE = 0.01", "NOISE = 0.0", False),
     ("the residual is not divided by the amplitude", "rdpress/gs.py",
      "        return float(self.residual / amplitude)", "        return float(self.residual)",
      False),
@@ -83,8 +85,11 @@ SABOTAGES = [
     ("circularity is not weighted by area", "rdpress/classify.py",
      "    weighted = float((circ * areas).sum() / total) if total else 0.0",
      "    weighted = float(circ.mean()) if total else 0.0", False),
+    # Dormant, and proven so rather than assumed: no field the sweep produces puts its largest
+    # radial power in bin 1, so the published numbers do not move. The guard still has to be
+    # caught, and test_the_box_scale_does_not_win_the_peak constructs the field that catches it.
     ("the box scale is left in the radial spectrum", "rdpress/classify.py",
-     "    radial[:2] = 0.0", "    radial[:0] = 0.0", False),
+     "    radial[:2] = 0.0", "    radial[:0] = 0.0", True),
 
     # --- print geometry
     ("bleed rounds down instead of up", "rdpress/spec.py",

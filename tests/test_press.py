@@ -115,12 +115,29 @@ class Ramps(unittest.TestCase):
             self.assertLessEqual(peak, MAX_TAC, f"{name} peaks at {peak}%")
 
     def test_a_ramp_is_linear_between_its_stops(self):
+        """The midpoint identity, plus the endpoints it needs in order to mean anything.
+
+        The identity `mid == (low + high) / 2` is satisfied by every constant function, so on its
+        own it does not distinguish a linear ramp from a ramp that never moves. The sabotage suite
+        proved that rather than argued it: replacing the interpolation with the low stop's values
+        made all three samples equal and this test went on passing. So the endpoints are asserted
+        to differ first, and the midpoint is asserted to sit strictly between them.
+        """
         ramp = get("ferric")
         low = ramp.sample(0.0)
         mid = ramp.sample(0.175)
         high = ramp.sample(0.35)
+        self.assertNotEqual(low.values, high.values,
+                            "the two stops are equal, so linearity between them says nothing")
+        moved = False
         for a, b, c in zip(low.values, mid.values, high.values):
             self.assertAlmostEqual(b, (a + c) / 2, places=6)
+            if a != c:
+                # Strictly between, on every channel that actually changes across the span.
+                self.assertGreater(b, min(a, c))
+                self.assertLess(b, max(a, c))
+                moved = True
+        self.assertTrue(moved, "no channel moved between the stops")
 
     def test_coverage_between_two_stops_never_exceeds_the_higher_stop(self):
         """The property the whole pipeline rests on. Coverage is linear in the four channels."""

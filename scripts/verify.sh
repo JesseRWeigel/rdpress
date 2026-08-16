@@ -126,8 +126,15 @@ else
 fi
 
 step "sabotage suite, three gates and a null control"
-timeout 3600 "$PY" scripts/sabotage.py 2>&1 | tail -3
-check "${PIPESTATUS[0]}"
+# Every FAIL line, plus the tally. `tail -3` was here and it hid three of five failures behind
+# the last two: the suite reported them correctly and this step threw them away, so the log said
+# two problems where there were five. A summariser that can drop a failure is not a summariser.
+SABOTAGE_LOG="$(mktemp)"
+timeout 3600 "$PY" scripts/sabotage.py > "$SABOTAGE_LOG" 2>&1
+SABOTAGE_EXIT=$?
+grep -E "^ *(FAIL|[0-9]+ of [0-9]+|SABOTAGE SUITE)" "$SABOTAGE_LOG" || tail -3 "$SABOTAGE_LOG"
+rm -f "$SABOTAGE_LOG"
+check "$SABOTAGE_EXIT"
 
 step "independent recomputation, a second reader that imports nothing from the package"
 timeout 1800 "$PY" scripts/check_independent.py 2>&1 | tail -8

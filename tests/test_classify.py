@@ -142,6 +142,48 @@ class Components(unittest.TestCase):
         _, circ = shape_stats(mask)
         self.assertLess(circ, 0.25)
 
+    def test_specks_do_not_outvote_the_shape_that_holds_the_area(self):
+        """The reason `shape_stats` weights by area, as a measurement rather than a comment.
+
+        Every other test here uses a single component, where weighting by area and taking a plain
+        mean give the same answer, so none of them could tell the two apart. The sabotage suite
+        found that: replacing the weighted mean with a plain one changed no test.
+
+        One long worm plus a scatter of single pixel specks is the case the weighting exists for.
+        A single pixel has area 1 and a 4 edge perimeter, so it scores 4*pi/16, about 0.79, and it
+        is perfectly round as far as the formula is concerned. Take a plain mean and 105 specks
+        outvote the worm that holds most of the ink, the field measures about 0.78, and it lands
+        above SPOT_CIRCULARITY: a field of worms would be classified as spots.
+        """
+        mask = np.zeros((64, 64), dtype=bool)
+        mask[30:33, 4:60] = True
+        for y in range(2, 28, 4):
+            for x in range(2, 62, 4):
+                mask[y, x] = True
+
+        count, weighted = shape_stats(mask)
+        self.assertGreater(count, 50, "the specks did not survive as separate components")
+        self.assertLess(weighted, SPOT_CIRCULARITY,
+                        f"a worm buried in specks measured {weighted:.3f} and would be called "
+                        f"spots")
+
+        labels, n = label_components(mask)
+        areas = np.bincount(labels.reshape(-1), minlength=n + 1)[1:]
+        self.assertGreater(areas.max(), 100, "the worm is not the component holding the area")
+        # And the plain mean really would get it wrong, so the assertion above is not vacuous.
+        perims = np.zeros(n + 1, dtype=np.int64)
+        for axis in (0, 1):
+            for shift in (1, -1):
+                perims += np.bincount(labels[mask & ~np.roll(mask, shift, axis)],
+                                      minlength=n + 1)
+        perims = perims[1:]
+        circ = np.zeros(n, dtype=np.float64)
+        good = perims > 0
+        circ[good] = 4.0 * np.pi * areas[good] / (perims[good].astype(np.float64) ** 2)
+        self.assertGreater(np.clip(circ, 0.0, 1.0).mean(), SPOT_CIRCULARITY,
+                           "the plain mean agreed with the weighted one, so this fixture does "
+                           "not distinguish them and the test proves nothing")
+
     def test_the_minority_phase_is_the_one_measured(self):
         field = np.zeros((64, 64))
         field[20:44, 20:44] = 1.0
@@ -166,6 +208,29 @@ class Spectrum(unittest.TestCase):
 
     def test_a_flat_field_has_no_spectrum(self):
         self.assertEqual(spectrum_stats(np.zeros((32, 32))), (0.0, 0.0))
+
+    def test_the_box_scale_does_not_win_the_peak(self):
+        """`radial[:2] = 0.0` is guard code, and this is what makes it load bearing.
+
+        No field the sweep actually produces puts its largest radial power in bin 1, so removing
+        that line moves no published number: the sabotage suite scores it as a dormant guard.
+        Dormant is not the same as unnecessary. Bin 1 is one cycle across the whole box, which is
+        a statement about the frame rather than about the pattern, and any field carrying a slow
+        gradient or a slight overall drift puts power there.
+
+        So the case is constructed instead of waited for: stripes at wavelength 8 under a single
+        box-wide cycle six times their amplitude. With the line, this reads 8, the pattern that is
+        actually there. Without it, it reads 64, which is just the width of the image.
+        """
+        size = 64
+        _, xx = np.mgrid[0:size, 0:size]
+        stripes = np.sin(2.0 * np.pi * xx / 8.0)
+        box_wide = 6.0 * np.sin(2.0 * np.pi * xx / float(size))
+
+        wavelength, _ = spectrum_stats(stripes + box_wide)
+        self.assertAlmostEqual(wavelength, 8.0, delta=0.6)
+        self.assertLess(wavelength, size / 2.0,
+                        f"the peak landed at {wavelength:.1f}, which is the box and not a pattern")
 
 
 if __name__ == "__main__":
