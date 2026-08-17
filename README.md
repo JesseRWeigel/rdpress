@@ -130,11 +130,99 @@ blended from.
 
 ## Status
 
-Verified on 2026-08-15. `bash scripts/verify.sh`, exit code 0,
-`VERIFY PASSED: rdpress, 14 of 14 steps` over `Ran 112 tests`. Pasted output:
+`bash scripts/verify.sh`, exit code 0, `VERIFY PASSED: rdpress, 14 of 14 steps` over
+`Ran 115 tests`. Pasted whole, from the run that produced it:
 
 ```text
-transcript pending, replaced by the run that produced it
+== 1. python
+   python 3.12.3
+   PASS
+
+== 2. the four things this pipeline cannot work without
+   numpy 2.5.1
+   pillow 12.2.0
+   font: /usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf
+   icc profile: /usr/share/color/icc/ghostscript/default_cmyk.icc
+   PASS
+
+== 3. unit tests
+----------------------------------------------------------------------
+Ran 115 tests in 10.533s
+
+OK
+   PASS
+
+== 4. the measurement is deterministic
+   FINGERPRINT dcd2fab6e86b9b878092f8dac5fc78084e7508e46d28f9c8cc5af6bec892eb28
+   PASS
+
+== 5. sabotage suite, three gates and a null control
+44 of 44 sabotages caught (18 of them scored as dormant code)
+SABOTAGE SUITE PASSED
+   PASS
+
+== 6. independent recomputation, a second reader that imports nothing from the package
+  ok    the photometric tag on disk says separated CMYK
+  ok    an ICC profile of 187484 bytes is embedded
+  ok    the resolution on disk is 300 dpi
+  ok    peak ink decodes at 240%, mean 47%, clear of the 300% limit
+  ok    the artwork runs into the bleed: 46% ink in the 38 px ring against 48% just inside the trim
+  ok    control: the same test rejects the poster with its bleed painted out (0% against 48%)
+
+INDEPENDENT CHECK PASSED
+   PASS
+
+== 7. privacy scan with planted controls
+  read 35 of 35 tracked files, 4 planted controls all detected
+PRIVACY SCAN PASSED
+   PASS
+
+== 8. the published page is not stale
+  docs/index.html matches the data (1503 KB)
+   PASS
+
+== 9. one cached poster field is regenerated from its parameters, not read
+   colony: 200,000 steps rerun in 31s, field sha256 d4c588ff908f935a as recorded, spots, 95 features
+   PASS
+
+== 10. the print files are written and measured, and the printer's checks pass
+   colony     spots    settled     peak 240% ink, 0 problem(s), 19154 KB
+   thicket    stripes  NOT SETTLED peak 240% ink, 0 problem(s), 20221 KB
+   solder     maze     NOT SETTLED peak 258% ink, 0 problem(s), 25208 KB
+   division   chaos    NOT SETTLED peak 240% ink, 0 problem(s), 14619 KB
+   weather    chaos    NOT SETTLED peak 240% ink, 0 problem(s), 19500 KB
+   colony     3376x4276 px, CMYK, 300 dpi, 187484 byte profile, peak 240% ink, bleed 46.0% against trim edge 46.3%, 19154 KB
+   thicket    3376x4276 px, CMYK, 300 dpi, 187484 byte profile, peak 240% ink, bleed 79.7% against trim edge 79.6%, 20221 KB
+   solder     3376x4276 px, CMYK, 300 dpi, 187484 byte profile, peak 258% ink, bleed 139.3% against trim edge 138.0%, 25208 KB
+   division   3376x4276 px, CMYK, 300 dpi, 187484 byte profile, peak 240% ink, bleed 39.9% against trim edge 41.2%, 14619 KB
+   weather    3376x4276 px, CMYK, 300 dpi, 187484 byte profile, peak 240% ink, bleed 116.4% against trim edge 116.7%, 19500 KB
+   PASS
+
+== 11. the poster parameters still sit where the regime map says, one poster per regime
+   colony     map spots    agrees (the poster runs a larger grid for 200,000 steps)
+   thicket    map stripes  agrees (the poster runs a larger grid for 200,000 steps)
+   solder     map maze     agrees (the poster runs a larger grid for 200,000 steps)
+   division   map mitosis  differs, the poster is chaos (the poster runs a larger grid for 200,000 steps)
+   weather    map chaos    agrees (the poster runs a larger grid for 200,000 steps)
+   PASS
+
+== 12. bad input is refused by a message that names the problem
+   check no-such-file.tif --size 11x14 -> exit 2, names 'no-such-file.tif'
+   check no-such-file.tif --size 11x14 --dpi 26 -> exit 2, names '26 dpi'
+   check no-such-file.tif --size eleven -> exit 2, names 'as a trim size'
+   classify --feed 9 --kill 0.062 -> exit 2, names 'feed'
+   map --sweep no-such-map.json -> exit 2, names 'no-such-map.json'
+   PASS
+
+== 13. the README carries this script's own result
+   Status and Unfinished present, 115 tests as claimed
+   PASS
+
+== 14. verify did not modify the tree it was verifying
+   35 tracked files unchanged
+   PASS
+
+VERIFY PASSED: rdpress, 14 of 14 steps
 ```
 
 ## Unfinished
